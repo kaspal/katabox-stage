@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Stage demo</title>
+    <style>
+      :root { --bg: #f6f1e7; --panel: #fffaf1; --ink: #26231f; --muted: #6e675b; --line: #e2d8c4; }
+      [data-theme="ink"] { --bg: #141518; --panel: #1c1e22; --ink: #f3eee4; --muted: #aaa396; --line: #33363d; }
+      [data-theme="blueprint"] { --bg: #0b1730; --panel: #0f1f3d; --ink: #e4eeff; --muted: #8ea6cc; --line: #203a66; }
+      body { margin: 0; font: 14px/1.5 Inter, system-ui, sans-serif; background: #ddd; }
+      header { display: flex; gap: 12px; align-items: center; padding: 10px 16px; background: #fff; position: sticky; top: 0; z-index: 2; }
+      header b { font-family: "JetBrains Mono", monospace; }
+      .row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; padding: 12px; }
+      section { background: var(--bg); color: var(--ink); border-radius: 14px; padding: 10px; border: 1px solid var(--line); }
+      section h3 { margin: 0 0 6px; font: 700 12px "JetBrains Mono", monospace; color: var(--muted); text-transform: uppercase; }
+      svg.stage { width: 100%; height: 300px; display: block; background: var(--panel); border-radius: 10px; }
+      .ctl { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+      button { font: 700 12px "JetBrains Mono", monospace; border: 1.5px solid var(--ink); background: var(--panel); color: var(--ink); border-radius: 9px; padding: 3px 9px; cursor: pointer; }
+      .stg-flow { stroke-dasharray: 6 8; animation: stg-flow 0.8s linear infinite; }
+      @keyframes stg-flow { to { stroke-dashoffset: -14; } }
+      @media (prefers-reduced-motion: reduce) { .stg-flow { animation: none; } }
+    </style>
+  </head>
+  <body>
+    <header><b>@katabox/stage demo</b><span>Samples A, B and E rebuilt on the package, in Paper, Ink and Blueprint.</span></header>
+    <h2 style="margin: 8px 16px">A · Find the slow service</h2>
+    <div class="row" data-sample="a"></div>
+    <h2 style="margin: 8px 16px">B · Binary search, 2D and Iso</h2>
+    <div class="row" data-sample="b"></div>
+    <h2 style="margin: 8px 16px">E · The Solve canvas, Watch · Iso</h2>
+    <div class="row" data-sample="e"></div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
