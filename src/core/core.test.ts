@@ -102,6 +102,18 @@ describe("prism", () => {
     expect(v).toContain(`url(#${gradId(INK, "violet")})`);
   });
 
+  it("puts a name tag on a post, with the badge and the ✕ beside it on one row (no second post)", () => {
+    const v = toSvgString(prism(PAPER, { x: 0, y: 0, ring: SHAPES.hex(1), h: 1, fam: "blue", icon: "app", tag: "App Server", badge: "96%", badgeCol: PAPER.pkt.bad, down: false }));
+    expect(v).toContain('class="stg-name"');
+    expect(v).toContain(">App Server</text>");
+    expect(v).toContain("Inter");
+    expect(v.match(/<line /g)?.length).toBe(1 + (v.includes("stg-load") ? 1 : 0));
+    expect(v).toMatch(/translate\(\d+(\.\d+)? 0\)/);
+    const d = toSvgString(prism(INK, { x: 0, y: 0, ring: SHAPES.cube(1), h: 1, fam: "sand", tag: "db", down: true }));
+    expect(d).toContain("✕");
+    expect(d).toContain(`stroke="${INK.ink}"`);
+  });
+
   it("caches geometry per spec and theme", () => {
     clearGeometryCache();
     const spec = { x: 0, y: 0, ring: SHAPES.cube(1), h: 1, fam: "yellow" as const };
@@ -231,5 +243,18 @@ describe("icons and catalogue", () => {
     for (let i = 0; i < 60; i++) sc.prism({ x: i % 10, y: Math.floor(i / 10), ring: SHAPES.hex(0.4), h: 0.6, fam: "blue" });
     const n = layersOf(sc.build()).reduce((s, l) => s + countNodes(l), 0);
     expect(n).toBeLessThan(60 * 30);
+  });
+});
+
+describe("step reuse", () => {
+  it("returns the same ring for the same shape call, so geometry is reused across steps", () => {
+    expect(SHAPES.hex(1.2)).toBe(SHAPES.hex(1.2));
+    expect(Object.isFrozen(SHAPES.cyl(0.9))).toBe(true);
+    clearGeometryCache();
+    const a = cachedPrism(PAPER, { x: 0, y: 0, ring: SHAPES.hex(1), h: 1, fam: "blue" });
+    const b = cachedPrism(PAPER, { x: 0, y: 0, ring: SHAPES.hex(1), h: 1, fam: "blue" });
+    expect(b).toBe(a);
+    expect(a.keep).toBe(true);
+    expect(toSvgString(a)).not.toContain("keep");
   });
 });
