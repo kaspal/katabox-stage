@@ -11,6 +11,8 @@ export interface VNode {
   children: VNode[];
   /** Text content (for <text>, <title>, <style>); escaped when serialised. */
   text?: string;
+  /** Reused across steps (cached geometry): keep a DOM template to clone. */
+  keep?: boolean;
 }
 
 export function h(tag: string, attrs: Attrs = {}, children: VNode[] = [], text?: string): VNode {
@@ -59,8 +61,21 @@ export function toSvgString(n: VNode): string {
 
 export const SVG_NS = "http://www.w3.org/2000/svg";
 
-/** Build real DOM nodes (in the SVG namespace). */
+// DOM templates for display-list nodes that are reused across steps (cached geometry): a
+// step that redraws an unchanged shape clones its template instead of building it again.
+const templates = new WeakMap<VNode, SVGElement>();
+
+/** Build real DOM nodes (in the SVG namespace), cloning a template when the same VNode was
+ * built before (VNodes are immutable once built). */
 export function toDom(n: VNode, doc: Document = document): SVGElement {
+  const tpl = n.keep ? templates.get(n) : undefined;
+  if (tpl && tpl.ownerDocument === doc) return tpl.cloneNode(true) as SVGElement;
+  const e = build(n, doc);
+  if (n.keep) templates.set(n, e.cloneNode(true) as SVGElement);
+  return e;
+}
+
+function build(n: VNode, doc: Document): SVGElement {
   const e = doc.createElementNS(SVG_NS, n.tag) as SVGElement;
   for (const k of Object.keys(n.attrs)) {
     const v = n.attrs[k];

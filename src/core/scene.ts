@@ -18,9 +18,19 @@ const cache = new Map<string, VNode>();
 let hits = 0,
   misses = 0;
 
+// Rings are keyed by identity (SHAPES calls are cheap to hoist; equal rings built twice just
+// miss once): stringifying a 36-point ring on every lookup cost more than the cache saved.
+const ringIds = new WeakMap<object, number>();
+let nextRing = 1;
+function ringId(r: object): number {
+  let id = ringIds.get(r);
+  if (id == null) ringIds.set(r, (id = nextRing++));
+  return id;
+}
+
 function keyOf(t: Theme, o: PrismSpec): string {
-  // The ring is part of the key by value: two rings with the same points share geometry.
-  return t.id + "|" + JSON.stringify(o);
+  const { ring, ...rest } = o;
+  return t.id + "|" + ringId(ring) + "|" + JSON.stringify(rest);
 }
 
 /** The prism's display list, cached (LRU by insertion; an evicted entry is just rebuilt). */
@@ -35,6 +45,7 @@ export function cachedPrism(t: Theme, o: PrismSpec): VNode {
   }
   misses++;
   const v = prism(t, o);
+  v.keep = true;
   cache.set(k, v);
   if (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value as string);
   return v;
