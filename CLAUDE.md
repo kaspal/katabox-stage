@@ -13,10 +13,10 @@ packet layer, and a thin React layer. Both apps vendor it into `packages/stage` 
 
 | Path | What it is |
 | --- | --- |
-| `src/core/` | Framework-free geometry: `vnode` (display list), `projection`, `outline`, `prism`, `faces`, `floor`, `wires`, `depth`, `scene`, `flat` (2D), `theme`, `catalog` (kind → shape, family, icon) |
+| `src/core/` | Framework-free geometry: `vnode` (display list), `projection`, `outline`, `prism`, `faces`, `floor`, `wires`, `edges` (straight floor edges), `depth`, `scene`, `flat` (2D), `theme`, `catalog` (kind → shape, family, icon) |
 | `src/icons/` | Original 24-unit line icons |
 | `src/runtime/` | Timeline, packets, sync channels, fit (A3) |
-| `src/react/` | `<Stage>` and hooks (A3); the only place React is imported |
+| `src/react/` | `<Stage>` and hooks (A3), `toReact` / `<VNodeView>` (display list → React elements); the only place React is imported |
 | `demo/` | `pnpm demo`: the proposal samples rebuilt on the package |
 
 ## Rules
