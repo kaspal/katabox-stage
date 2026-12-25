@@ -1,0 +1,72 @@
+// Checks one finished picture without drawing it: what a reader could not see or read.
+// The layout tests run it on every step of every topic.
+import { rectOf } from "./arrange";
+import { MIN_PX, type Viewport } from "./camera";
+import { boundsOf, convexMeet, rectPoly, type Rect, type Vec2 } from "./math";
+import { depthOrder } from "./order";
+import { silhouette, textQuad } from "./shape";
+import { planOf } from "./stage";
+import type { Pose, Shot } from "./types";
+
+const inRect = (r: Rect, w: number, h: number, slack: number) => r.x >= -slack && r.y >= -slack && r.x + r.w <= w + slack && r.y + r.h <= h + slack;
+const shrink = (q: readonly Vec2[], f: number): Vec2[] => {
+  const cx = q.reduce((s, p) => s + p[0], 0) / q.length, cy = q.reduce((s, p) => s + p[1], 0) / q.length;
+  return q.map(([x, y]) => [cx + (x - cx) * f, cy + (y - cy) * f]);
+};
+
+/** Not a fault: the scene is larger than the stage and can be dragged. Listed all the same. */
+export const ZOOMED = " (larger than the stage)";
+
+export function problemsOf(pose: Pose, shot: Shot, view: Viewport, which: "iso" | "2d", keepOut: readonly Rect[] = []): string[] {
+  const plan = planOf(pose, shot, view, keepOut), cam = which === "iso" ? plan.cams.iso : plan.cams.flat;
+  const out: string[] = [];
+  const bad = (n: number) => !Number.isFinite(n);
+  const solids = [...plan.solids.values()];
+  for (const s of solids) if ([s.x, s.y, s.z, s.w, s.d, s.h, s.r].some(bad)) out.push(`${s.id} has no place`);
+  if (out.length) return out;
+  const shapes = new Map(solids.map((s) => [s.id, silhouette(s, cam)]));
+  const texts = solids.filter((s) => s.t).map((s) => ({ s, ...textQuad(s, cam, shot.flat) }));
+  if (cam.whole) for (const s of solids) if (!inRect(boundsOf(shapes.get(s.id)!), view.w, view.h, 1)) out.push(`${s.id} is outside the canvas`);
+  if (shot.text) for (const t of texts) if (t.px < MIN_PX - 0.05) out.push(`${t.s.id} "${t.s.t}" is ${t.px.toFixed(1)} px`);
+  // Values wider than their solid run into their neighbours.
+  for (const t of texts) {
+    const a = boundsOf(t.quad), b = boundsOf(shapes.get(t.s.id)!);
+    if (!t.s.left && a.w > b.w + 1) out.push(`"${t.s.t}" is wider than ${t.s.id}`);
+  }
+  const turned = cam.s > 0.02;
+  const order = depthOrder(solids.filter((s) => !s.flat), turned, cam.project);
+  const rank = new Map(order.map((s, k) => [s.id, k]));
+  for (const t of texts) {
+    const at = rank.get(t.s.id) ?? -1, core = shrink(t.quad, 0.72);
+    for (const s of order) {
+      if (rank.get(s.id)! <= at || s.ghost) continue;
+      if (convexMeet(core, shapes.get(s.id)!, 1.5)) out.push(`${s.id} covers the value of ${t.s.id}`);
+    }
+  }
+  // Values under the buttons and counters that lie on the scene. A reader can drag a scene
+  // that is larger than the stage, but nobody should have to do that to read a small one.
+  for (const t of texts) for (const k of keepOut) if (convexMeet(shrink(t.quad, 0.7), rectPoly(k), 1.5)) out.push(`the controls cover the value of ${t.s.id}${cam.whole ? "" : ZOOMED}`);
+  const placed = (which === "iso" ? plan.iso : plan.flat).labels, shown = [...placed.values()].filter((p) => !p.hidden);
+  for (const p of shown) {
+    const r = rectOf(p), poly = rectPoly({ x: r.x + 1, y: r.y + 1, w: Math.max(1, r.w - 2), h: Math.max(1, r.h - 2) });
+    // Labels of things past the edge (zoomed in on the action) are cut with them.
+    const [ax, ay] = p.anchor, near = ax >= 0 && ax <= view.w && ay >= 0 && ay <= view.h;
+    if (!inRect(r, view.w, view.h, 1) && (cam.whole || (near && p.kind !== "tag" && p.kind !== "edge"))) out.push(`${p.key} "${p.text}" is outside the canvas`);
+    for (const t of texts) if (convexMeet(poly, shrink(t.quad, 0.9), 1.5)) out.push(`${p.key} "${p.text}" covers the value of ${t.s.id}`);
+  }
+  for (let a = 0; a < shown.length; a++)
+    for (let b = a + 1; b < shown.length; b++) {
+      const p = rectOf(shown[a]!), q = rectOf(shown[b]!);
+      const w = Math.min(p.x + p.w, q.x + q.w) - Math.max(p.x, q.x), h = Math.min(p.y + p.h, q.y + q.h) - Math.max(p.y, q.y);
+      if (w > 2 && h > 3) out.push(`${shown[a]!.key} covers ${shown[b]!.key}`);
+    }
+  // The part that matters is on screen, also when the camera follows it.
+  if (pose.focus && !cam.whole) {
+    const call = pose.call && plan.solids.get(pose.call.at);
+    if (call) {
+      const [x, y] = cam.project(call.x, call.y, call.z);
+      if (x < 0 || y < 0 || x > view.w || y > view.h) out.push(`${call.id}, the active one, is out of view`);
+    }
+  }
+  return out;
+}
