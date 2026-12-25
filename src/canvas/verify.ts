@@ -81,6 +81,7 @@ export function problemsOf(pose: Pose, shot: Shot, view: Viewport, which: "iso" 
     // Labels of things past the edge (zoomed in on the action) are cut with them.
     const [ax, ay] = p.anchor, near = ax >= 0 && ax <= view.w && ay >= 0 && ay <= view.h;
     if (!inRect(r, view.w, view.h, 1) && (cam.whole || (near && p.kind !== "tag" && p.kind !== "edge"))) out.push(`${p.key} "${p.text}" is outside the canvas`);
+    if (keepOut.some((k) => Math.min(r.x + r.w, k.x + k.w) - Math.max(r.x, k.x) > 3 && Math.min(r.y + r.h, k.y + k.h) - Math.max(r.y, k.y) > 3)) out.push(`the controls cover ${p.key} "${p.text}"${cam.whole ? "" : ZOOMED}`);
     for (const t of texts) if (rectsMeet(r, boundsOf(t.quad)) && convexMeet(poly, shrink(t.quad, 0.9), 1.5)) out.push(`${p.key} "${p.text}" covers the value of ${t.s.id}`);
   }
   // The name of a row or table stands clear of the blocks of its neighbours.
