@@ -27,11 +27,18 @@ const outside = ([x, y]: Vec2, poly: readonly Vec2[]): number => {
   return far;
 };
 
+/** Both views come from one plan: asked for the other view of the same picture, it is kept. */
+let last: { pose: Pose; shot: Shot; view: Viewport; keepOut: readonly Rect[]; plan: ReturnType<typeof planOf> } | undefined;
+const planFor = (pose: Pose, shot: Shot, view: Viewport, keepOut: readonly Rect[]) => {
+  if (!last || last.pose !== pose || last.shot !== shot || last.view !== view || last.keepOut !== keepOut) last = { pose, shot, view, keepOut, plan: planOf(pose, shot, view, keepOut) };
+  return last.plan;
+};
+
 /** Not a fault: the scene is larger than the stage and can be dragged. Listed all the same. */
 export const ZOOMED = " (larger than the stage)";
 
 export function problemsOf(pose: Pose, shot: Shot, view: Viewport, which: "iso" | "2d", keepOut: readonly Rect[] = []): string[] {
-  const plan = planOf(pose, shot, view, keepOut), cam = which === "iso" ? plan.cams.iso : plan.cams.flat;
+  const plan = planFor(pose, shot, view, keepOut), cam = which === "iso" ? plan.cams.iso : plan.cams.flat;
   const out: string[] = [];
   const bad = (n: number) => !Number.isFinite(n);
   const solids = [...plan.solids.values()];

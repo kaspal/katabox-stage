@@ -45,16 +45,26 @@ export function hull(points: readonly Vec2[]): Vec2[] {
 
 /** Do two convex polygons overlap by more than `slack` pixels? (separating axes) */
 export function convexMeet(a: readonly Vec2[], b: readonly Vec2[], slack = 0): boolean {
-  for (const poly of [a, b]) {
-    for (let k = 0; k < poly.length; k++) {
-      const [x0, y0] = poly[k]!, [x1, y1] = poly[(k + 1) % poly.length]!;
-      const len = Math.hypot(x1 - x0, y1 - y0);
+  // Runs thousands of times per picture: plain indexes, nothing allocated.
+  for (let which = 0; which < 2; which++) {
+    const poly = which === 0 ? a : b, n = poly.length;
+    for (let k = 0; k < n; k++) {
+      const p = poly[k]!, q = poly[k + 1 === n ? 0 : k + 1]!;
+      const ex = q[0] - p[0], ey = q[1] - p[1], len = Math.sqrt(ex * ex + ey * ey);
       if (len < 1e-6) continue;
-      const nx = (y1 - y0) / len, ny = (x0 - x1) / len;
+      const nx = ey / len, ny = -ex / len;
       let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
-      for (const [x, y] of a) { const d = x * nx + y * ny; a0 = Math.min(a0, d); a1 = Math.max(a1, d); }
-      for (const [x, y] of b) { const d = x * nx + y * ny; b0 = Math.min(b0, d); b1 = Math.max(b1, d); }
-      if (Math.min(a1, b1) - Math.max(a0, b0) <= slack) return false;
+      for (let m = 0; m < a.length; m++) {
+        const v = a[m]!, d = v[0] * nx + v[1] * ny;
+        if (d < a0) a0 = d;
+        if (d > a1) a1 = d;
+      }
+      for (let m = 0; m < b.length; m++) {
+        const v = b[m]!, d = v[0] * nx + v[1] * ny;
+        if (d < b0) b0 = d;
+        if (d > b1) b1 = d;
+      }
+      if ((a1 < b1 ? a1 : b1) - (a0 > b0 ? a0 : b0) <= slack) return false;
     }
   }
   return true;
