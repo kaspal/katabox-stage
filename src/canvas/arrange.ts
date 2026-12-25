@@ -40,7 +40,7 @@ export const EDGE_H = 17;
 const rectAt = (c: Vec2, w: number, h: number): Rect => ({ x: c[0] - w / 2, y: c[1] - h / 2, w, h });
 export const rectOf = (p: Placed): Rect => rectAt([p.anchor[0] + p.off[0], p.anchor[1] + p.off[1]], p.w, p.h);
 
-type Block = { rect: Rect; poly?: Vec2[]; weight: number; /** The label it stands for. */ key?: string };
+type Block = { rect: Rect; poly?: Vec2[]; weight: number; /** A solid's body: names keep off it, other labels only prefer to. */ body?: boolean; /** The label it stands for. */ key?: string };
 /** From here on a place is a bad one: a value, a label or a control is in the way. */
 const BAD = 100;
 
@@ -53,6 +53,7 @@ const stemRect = (a: Vec2, b: Vec2): Rect => {
 export function arrange(pose: Pose, solids: ReadonlyMap<string, Solid>, shot: Shot, cam: Camera, view: Viewport, keepOut: readonly Rect[]): Arranged {
   const labels = new Map<string, Placed>();
   const along = new Map<string, number>();
+  if (!pose.pins?.length && !pose.tags?.length && !pose.call && !pose.edges?.some((e) => e.t)) return { labels, along };
   let blocks: Block[] = keepOut.map((rect) => ({ rect, weight: 6 }));
   for (const p of solids.values()) {
     if (p.t) {
@@ -62,17 +63,20 @@ export function arrange(pose: Pose, solids: ReadonlyMap<string, Solid>, shot: Sh
     // Covering a solid's body is allowed but not liked.
     if (!p.flat && !p.ghost) {
       const poly = silhouette(p, cam);
-      blocks.push({ rect: boundsOf(poly), poly, weight: 0.12 });
+      blocks.push({ rect: boundsOf(poly), poly, weight: 0.12, body: true });
     }
   }
   const past = ([x, y]: Vec2) => x < 0 || y < 0 || x > view.w || y > view.h;
-  const cost = (r: Rect, own?: string, cut = false) => {
+  /** `most`: a place that costs this much already lost, so the rest need not be added. */
+  const cost = (r: Rect, own?: string, cut = false, name = false, most = Infinity) => {
     let c = 0;
+    const poly = rectPoly(r);
     for (const b of blocks) {
       if (own !== undefined && b.key === own) continue;
       if (!rectsMeet(r, b.rect)) continue;
-      if (b.poly && !convexMeet(rectPoly(r), b.poly, 0.5)) continue;
-      c += b.weight * (60 + overlapArea(r, b.rect));
+      if (b.poly && !convexMeet(poly, b.poly, 0.5)) continue;
+      c += (b.body && name ? 0.5 : b.weight) * (60 + overlapArea(r, b.rect));
+      if (c >= most) return c;
     }
     const out = Math.max(0, 4 - r.x) + Math.max(0, r.x + r.w - view.w + 4) + Math.max(0, 4 - r.y) + Math.max(0, r.y + r.h - view.h + 4);
     return cut ? c : c + out * 60;
@@ -87,10 +91,10 @@ export function arrange(pose: Pose, solids: ReadonlyMap<string, Solid>, shot: Sh
     return offs.map(([x, y]) => [clamp(ax + x, w / 2 + 4, Math.max(w / 2 + 4, view.w - w / 2 - 4)) - ax, clamp(ay + y, h / 2 + 4, view.h - h / 2 - 4) - ay]);
   };
   /** The cheapest of the candidate centres; earlier ones win ties. */
-  const place = (key: string, kind: Placed["kind"], text: string, anchor: Vec2, w: number, h: number, offs: readonly Vec2[], weight = 10): { placed: Placed; cost: number; pick: number } => {
+  const place = (key: string, kind: Placed["kind"], text: string, anchor: Vec2, w: number, h: number, offs: readonly Vec2[], weight = 10, name = false): { placed: Placed; cost: number; pick: number } => {
     let best = Infinity, pick = 0;
     offs.forEach((o, k) => {
-      const c = cost(rectAt([anchor[0] + o[0], anchor[1] + o[1]], w, h), key, past(anchor)) + k * 3;
+      const c = cost(rectAt([anchor[0] + o[0], anchor[1] + o[1]], w, h), key, past(anchor), name, best - k * 3) + k * 3;
       if (c < best) { best = c; pick = k; }
     });
     const placed: Placed = { key, kind, text, anchor, off: offs[pick]!, w, h };
@@ -124,7 +128,7 @@ export function arrange(pose: Pose, solids: ReadonlyMap<string, Solid>, shot: Sh
   };
   const putTag = (g: Tag) => {
     const w = tagWidth(g), h = (g.size ?? TAG_PX) * (1.3 + 1.25 * (g.t.split("\n").length - 1)) + (g.chip ? 3 : 0);
-    const offs = tagOffs(g, w, h), run = () => place(`tag:${g.id}`, "tag", g.t, cam.project(g.x, g.y, g.z ?? 0), w, h, offs), r = run();
+    const offs = tagOffs(g, w, h), run = () => place(`tag:${g.id}`, "tag", g.t, cam.project(g.x, g.y, g.z ?? 0), w, h, offs, 10, g.side === "over" || g.side === "under"), r = run();
     if (g.loose && !g.weak) again.push({ key: `tag:${g.id}`, run });
     if (g.weak && r.cost >= 60) {
       r.placed.hidden = true;

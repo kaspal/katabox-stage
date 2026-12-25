@@ -2,11 +2,12 @@
 // order, label placement and the quality ladder.
 import { describe, expect, it } from "vitest";
 import { fit, MIN_PX, type Viewport } from "./camera";
-import { Motion, MOVE_MS } from "./motion";
+import { Motion, MOVE_MS, solidOf } from "./motion";
 import { depthOrder, infront } from "./order";
 import { LEVELS, Quality } from "./quality";
 import { problemsOf } from "./verify";
-import { THEMES } from "./theme";
+import { contrast, faceColour, labelColour } from "./draw";
+import { FAMILIES, MARKS, THEME_NAMES, THEMES } from "./theme";
 import type { Box, Pose, Shot } from "./types";
 
 const box: Box = [-1, 9, -1, 1, 0, 1];
@@ -156,5 +157,47 @@ describe("the layout check", () => {
     expect(seen({ pieces: { a: { ...block(0, "1"), fs: 0.1 } } }).join()).toContain("px");
     expect(seen({ pieces: { a: block(0, "1"), lid: { x: 0, y: 0, z: 2 } } }).join()).toContain("lid covers the value of a");
     expect(seen({ pieces: { a: block(0, "1") } }, [{ x: 0, y: 0, w: 384, h: 366 }]).join()).toContain("the controls cover the value of a");
+  });
+});
+
+describe("themes", () => {
+  it.each(THEME_NAMES)("%s: text reads on every solid, label and floor", (name) => {
+    const t = THEMES[name], least = t.hc ? 7 : 4.5;
+    expect(t.name).toBe(name);
+    for (const f of FAMILIES)
+      for (const dim of [0, 1]) for (const face of [0, 1] as const) {
+        const s = solidOf("a", { x: 0, y: 0, f, dim }, t);
+        expect(contrast(labelColour(s, t, face), faceColour(s, t, face)), `${f} dim ${dim} face ${face}`).toBeGreaterThanOrEqual(dim ? 4.5 : least);
+      }
+    for (const [tone, c] of Object.entries(t.tone)) {
+      expect(contrast(t.onTone, c), `pointer ${tone}`).toBeGreaterThanOrEqual(least);
+      expect(contrast(c, t.bg), `line ${tone}`).toBeGreaterThanOrEqual(3);
+    }
+    for (const c of [t.ink, t.muted]) for (const under of [t.bg, t.bg2, t.pill]) expect(contrast(c, under)).toBeGreaterThanOrEqual(least);
+    expect(contrast(t.onSlab, t.fam.slab[1])).toBeGreaterThanOrEqual(least);
+  });
+  it("high contrast: every outline stands out, nothing is lit or shaded, and each state has its own line", () => {
+    for (const name of ["paper-hc", "ink-hc"] as const) {
+      const t = THEMES[name];
+      expect([t.shadowAlpha, t.gridAlpha]).toEqual([0, 0]);
+      for (const f of FAMILIES) expect(contrast(t.fam[f][3], t.bg)).toBeGreaterThanOrEqual(7);
+    }
+    const lines = Object.values(MARKS).map((m) => JSON.stringify(m));
+    expect(new Set(lines).size).toBe(FAMILIES.length - 2);
+  });
+  it("a new theme in the middle of a move recolours it and lets it go on", () => {
+    const m = new Motion();
+    m.to(at(0), [box], theme, 0);
+    m.to(at(5, { f: "red" }), [box], theme);
+    m.step(MOVE_MS / 2);
+    const x = m.solids.get("a")!.x;
+    m.recolour(THEMES.ink);
+    expect(m.busy).toBe(true);
+    expect(m.solids.get("a")!.x).toBe(x);
+    m.step(5000);
+    expect(m.solids.get("a")!.x).toBe(5);
+    expect(m.solids.get("a")!.c).toEqual(THEMES.ink.fam.red);
+    m.recolour(THEMES.blueprint);
+    expect(m.solids.get("a")!.c).toEqual(THEMES.blueprint.fam.red);
   });
 });

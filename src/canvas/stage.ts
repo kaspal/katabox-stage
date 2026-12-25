@@ -107,8 +107,10 @@ export class Stage {
     this.draw();
   }
 
-  configure(o: Partial<Pick<StageOptions, "pad" | "keepOut" | "still" | "onIdle">>) {
+  configure(o: Partial<Pick<StageOptions, "pad" | "keepOut" | "still" | "onIdle" | "scale">>) {
+    const scale = this.o.scale;
     this.o = { ...this.o, ...o };
+    if (this.o.scale !== scale) this.resize();
     if (o.pad || o.keepOut) {
       this.replan();
       this.draw();
@@ -157,6 +159,11 @@ export class Stage {
     this.user = { zoom, dx: 0, dy: 0 };
     const next = this.camera()!, r = next.k / cam.k;
     this.setUser({ zoom, dx: to[0] - next.ox - (from[0] - cam.ox) * r, dy: to[1] - next.oy - (from[1] - cam.oy) * r });
+  }
+  /** The view that shows everything, also a scene whose text then gets small. */
+  get overview(): UserView {
+    const cam = this.camera();
+    return { zoom: cam ? Math.min(1, cam.fit / cam.base) : 1, dx: 0, dy: 0 };
   }
   /** Is everything in view, and has the reader changed the view? */
   get reach() {

@@ -4,7 +4,7 @@ import { rectOf } from "./arrange";
 import { MIN_PX, type Viewport } from "./camera";
 import { boundsOf, convexMeet, rectPoly, type Rect, type Vec2 } from "./math";
 import { depthOrder } from "./order";
-import { silhouette, textQuad } from "./shape";
+import { chars, frontness, ring, silhouette, textQuad } from "./shape";
 import { planOf } from "./stage";
 import type { Pose, Shot } from "./types";
 
@@ -12,6 +12,19 @@ const inRect = (r: Rect, w: number, h: number, slack: number) => r.x >= -slack &
 const shrink = (q: readonly Vec2[], f: number): Vec2[] => {
   const cx = q.reduce((s, p) => s + p[0], 0) / q.length, cy = q.reduce((s, p) => s + p[1], 0) / q.length;
   return q.map(([x, y]) => [cx + (x - cx) * f, cy + (y - cy) * f]);
+};
+
+/** How far a point lies outside a convex outline, in px (0 or less: inside). */
+const outside = ([x, y]: Vec2, poly: readonly Vec2[]): number => {
+  const c = shrink(poly, 0)[0]!;
+  let far = -Infinity;
+  for (let k = 0; k < poly.length; k++) {
+    const [x0, y0] = poly[k]!, [x1, y1] = poly[(k + 1) % poly.length]!, l = Math.hypot(x1 - x0, y1 - y0);
+    if (l < 1e-6) continue;
+    const nx = (y1 - y0) / l, ny = (x0 - x1) / l, side = Math.sign((x0 - c[0]) * nx + (y0 - c[1]) * ny) || 1;
+    far = Math.max(far, side * ((x - x0) * nx + (y - y0) * ny));
+  }
+  return far;
 };
 
 /** Not a fault: the scene is larger than the stage and can be dragged. Listed all the same. */
@@ -33,6 +46,14 @@ export function problemsOf(pose: Pose, shot: Shot, view: Viewport, which: "iso" 
     const a = boundsOf(t.quad), b = boundsOf(shapes.get(t.s.id)!);
     if (!t.s.left && a.w > b.w + 1) out.push(`"${t.s.t}" is wider than ${t.s.id}`);
   }
+  // Seen at an angle a square top is a diamond: a value must lie on it, not only be as wide.
+  for (const t of texts) {
+    if (t.s.left || frontness(t.s, cam, shot.flat) > 0.5) continue;
+    const top = ring(t.s.w, t.s.d, t.s.r).map(([x, y]) => cam.project(t.s.x + x, t.s.y + y, t.s.z + t.s.h));
+    const n = chars(t.s.t!) * 0.3, [cx, cy] = t.centre;
+    // The ink itself: a character's cell has a little air at its sides and above it.
+    if (t.quad.some(([x, y]) => outside([cx + ((x - cx) * (n - 0.04)) / n, cy + (y - cy) * 0.96], top) > 1)) out.push(`"${t.s.t}" runs over the edge of ${t.s.id}`);
+  }
   const turned = cam.s > 0.02;
   const order = depthOrder(solids.filter((s) => !s.flat), turned, cam.project);
   const rank = new Map(order.map((s, k) => [s.id, k]));
@@ -53,6 +74,13 @@ export function problemsOf(pose: Pose, shot: Shot, view: Viewport, which: "iso" 
     const [ax, ay] = p.anchor, near = ax >= 0 && ax <= view.w && ay >= 0 && ay <= view.h;
     if (!inRect(r, view.w, view.h, 1) && (cam.whole || (near && p.kind !== "tag" && p.kind !== "edge"))) out.push(`${p.key} "${p.text}" is outside the canvas`);
     for (const t of texts) if (convexMeet(poly, shrink(t.quad, 0.9), 1.5)) out.push(`${p.key} "${p.text}" covers the value of ${t.s.id}`);
+  }
+  // The name of a row or table stands clear of the blocks of its neighbours.
+  const names = new Map((pose.tags ?? []).filter((g) => g.side === "over" || g.side === "under").map((g) => [`tag:${g.id}`, g]));
+  for (const p of shown) {
+    if (!names.has(p.key)) continue;
+    const r = rectOf(p), poly = rectPoly(r);
+    for (const s of solids) if (!s.flat && !s.ghost && convexMeet(poly, shapes.get(s.id)!, 3)) { out.push(`${p.key} "${p.text}" lies over ${s.id}`); break; }
   }
   for (let a = 0; a < shown.length; a++)
     for (let b = a + 1; b < shown.length; b++) {

@@ -156,9 +156,14 @@ export class Motion {
     if (done) this.running = false;
   }
 
-  /** Repaint with another theme's colours, without moving anything. */
+  /** Repaint with another theme's colours. A move goes on where it is, in the new ones. */
   recolour(theme: StageTheme) {
-    if (this.running) this.step(Infinity);
+    const of = (s: Solid): Solid => ({ ...s, c: theme.fam[s.f ?? "sand"], blend: false });
+    if (this.running) {
+      this.trs = this.trs.map(([a, b]) => [of(a), of(b)]);
+      this.step(0);
+      return;
+    }
     for (const [id, s] of this.solids) this.solids.set(id, { ...s, c: theme.fam[s.f ?? "sand"], blend: false });
   }
 }

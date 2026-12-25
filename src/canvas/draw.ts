@@ -6,7 +6,7 @@ import type { EdgePath } from "./edges";
 import { boundsOf, clamp, css, lerp, mix, type RGB, type Vec2 } from "./math";
 import type { LiveEdge, LiveLine, LiveTag, Solid } from "./motion";
 import { frontness, lines, ring } from "./shape";
-import type { StageTheme, Tone } from "./theme";
+import { MARK_W, MARKS, type StageTheme, type Tone } from "./theme";
 import type { Box, Shot } from "./types";
 
 const WHITE: RGB = [255, 255, 255];
@@ -31,9 +31,9 @@ export function faceColour(p: Pick<Solid, "c" | "dim">, theme: StageTheme, face:
 export function labelColour(p: Pick<Solid, "c" | "dim" | "f" | "quiet" | "ghost">, theme: StageTheme, face: 0 | 1): RGB {
   if (p.ghost) return theme.muted;
   const under = faceColour(p, theme, face);
-  const dark = theme.name === "ink" ? theme.label : theme.ink, light: RGB = theme.name === "ink" ? theme.ink : WHITE;
+  const { label: dark, light } = theme;
   const best = contrast(dark, under) >= contrast(light, under) ? dark : light;
-  if (p.quiet || p.dim > 0.5) {
+  if ((p.quiet || p.dim > 0.5) && !theme.hc) {
     const soft = mix(best, under, 0.22);
     return contrast(soft, under) >= 4.6 ? soft : best;
   }
@@ -47,7 +47,10 @@ export class Painter {
   q = 2;
   shadowLayers = 8;
   private sprites = new Map<string, Sprite>();
+  /** Looks drawn once so far. A tray that grows looks new in every frame: not worth keeping. */
+  private once = new Set<string>();
   private camKey = "";
+  private floorWas = "";
   private floorPic: { key: string; cv: HTMLCanvasElement } | null = null;
   cam!: Camera;
   theme!: StageTheme;
@@ -65,6 +68,7 @@ export class Painter {
   }
   forget() {
     this.sprites.clear();
+    this.once.clear();
     this.camKey = "";
     this.floorPic = null;
   }
@@ -79,6 +83,9 @@ export class Painter {
 
   floor(box: Box, w: number, h: number, steady: boolean) {
     const key = `${this.camKey},${this.cam.ox.toFixed(1)},${this.cam.oy.toFixed(1)},${w},${h}`;
+    // Kept as soon as the camera has not moved since the last frame, even while pieces move.
+    steady ||= this.floorWas === key;
+    this.floorWas = key;
     if (steady && this.floorPic?.key === key) {
       this.g.drawImage(this.floorPic.cv, 0, 0, w, h);
       return;
@@ -107,7 +114,7 @@ export class Painter {
 
   private grid(g: CanvasRenderingContext2D, b: Box) {
     const { cam, theme: t } = this;
-    if (cam.sp < 0.03) return;
+    if (cam.sp < 0.03 || t.gridAlpha === 0) return;
     const cx = (b[0] + b[1]) / 2, cy = (b[2] + b[3]) / 2, R = Math.max(b[1] - b[0], b[3] - b[2]) * 0.72 + 3, z = this.shot.floor ?? 0;
     const st = R > 12 ? 2.2 : 1.1;
     // Trees face the reader; their floor still turns into diamonds in the isometric view.
@@ -140,6 +147,12 @@ export class Painter {
     const { cam, q, g } = this;
     const [px, py] = cam.project(x, y, z);
     let s = this.sprites.get(key);
+    if (!s && !steady && alpha > 0.995 && !this.once.has(key)) {
+      if (this.once.size > 2000) this.once.clear();
+      this.once.add(key);
+      paint(g);
+      return;
+    }
     if (!s) {
       const b = boundsOf(reach());
       // The picture's origin lies on a whole device pixel, so a steady stamp stays sharp.
@@ -167,7 +180,7 @@ export class Painter {
   }
 
   shadow(p: Solid, steady: boolean) {
-    if (p.ns || p.ghost || p.a < 0.02 || this.cam.sp < 0.03) return;
+    if (p.ns || p.ghost || p.a < 0.02 || this.cam.sp < 0.03 || this.theme.shadowAlpha === 0) return;
     const base = p.fl ?? 0;
     const lift = Math.round(Math.max(0, p.z - base) * 20) / 20;
     const soft = 0.16 + lift * 0.34, n = this.shadowLayers, off = 0.07 + lift * 0.1;
@@ -208,11 +221,12 @@ export class Painter {
     const R = ring(p.w, p.d, p.r), n = R.length;
     const col = p.dim > 0 ? (p.c.map((c) => mix(c, t.bg, p.dim * DIM)) as Solid["c"]) : p.c;
     const top = R.map((u) => P(p.x + u[0], p.y + u[1], p.z + p.h));
+    const line = t.hc && p.dim > 0 ? mix(t.fam.sand[3], t.bg, p.dim * 0.35) : col[3];
     g.lineJoin = "round";
     if (p.ghost) {
       this.trace(g, top);
       g.setLineDash([4, 3.5]);
-      g.strokeStyle = css(mix(t.muted, t.bg, 0.25));
+      g.strokeStyle = css(t.hc ? t.muted : mix(t.muted, t.bg, 0.25));
       g.lineWidth = 1.3;
       g.stroke();
       g.setLineDash([]);
@@ -221,7 +235,7 @@ export class Painter {
     }
     const bot = R.map((u) => P(p.x + u[0], p.y + u[1], p.z));
     const vis = (u: (typeof R)[number]) => u[2] * cam.s + u[3] * cam.c > 1e-4;
-    if (p.glow > 0.02) {
+    if (p.glow > 0.02 && !t.hc) {
       g.save();
       g.shadowColor = css(col[1], 0.9 * p.glow);
       g.shadowBlur = 22 * this.q;
@@ -256,21 +270,24 @@ export class Painter {
         g.fill();
       }
       this.trace(g, side);
-      g.strokeStyle = css(col[3], 0.85);
-      g.lineWidth = 1;
+      g.strokeStyle = css(line, t.hc ? 1 : 0.85);
+      g.lineWidth = t.hc ? 1.6 : 1;
       g.stroke();
     }
     if (cam.sp > 0.02) {
       const b = boundsOf(top);
       const gr = g.createLinearGradient(b.x, b.y, b.x + b.w, b.y + b.h);
-      gr.addColorStop(0, css(mix(col[0], WHITE, t.name === "ink" ? 0.12 : 0.55)));
+      gr.addColorStop(0, css(mix(col[0], WHITE, t.hc ? 0 : t.dark ? 0.12 : 0.55)));
       gr.addColorStop(1, css(mix(col[0], col[1], 0.22 + 0.3 * clamp((cam.sp - 0.577) / 0.423))));
       this.trace(g, top);
       g.fillStyle = gr;
       g.fill();
-      g.strokeStyle = css(col[3], 0.85);
-      g.lineWidth = 1;
+      g.strokeStyle = css(line, t.hc ? 1 : 0.85);
+      g.lineWidth = t.hc ? 1.6 : 1;
       g.stroke();
+    }
+    if (t.hc) this.mark(g, p);
+    else if (cam.sp > 0.02) {
       const e = Math.min(0.045, p.w * 0.06, p.d * 0.06);
       this.trace(g, ring(p.w - 2 * e, p.d - 2 * e, Math.max(0.01, p.r - e)).map((u) => P(p.x + u[0], p.y + u[1], p.z + p.h)));
       g.strokeStyle = css(WHITE, t.rim * (p.flat ? 0.5 : 1) * (1 - p.dim * 0.6));
@@ -278,6 +295,34 @@ export class Painter {
       g.stroke();
     }
     if (p.t) this.label(g, p);
+  }
+
+  /** High contrast: the state as a line inside the top, or inside the front once that is
+   * what the reader sees. */
+  private mark(g: CanvasRenderingContext2D, p: Solid) {
+    const m = MARKS[p.f ?? "sand"], { cam, theme: t } = this, { project: P } = cam;
+    if (!m || p.flat || p.dim > 0.5) return;
+    const front = cam.sp < 0.3, w = p.w * cam.k, d = (front ? p.h * cam.cp : p.d * cam.sp) * cam.k;
+    if (Math.min(w, d) < 9) return;
+    const at = (inset: number): Vec2[] => {
+      const e = inset / cam.k;
+      if (front) return [[-1, 0], [1, 0], [1, 1], [-1, 1]].map(([a, b]) => P(p.x + a! * (p.w / 2 - e), p.y + p.d / 2, p.z + (b ? p.h - e : e)));
+      return ring(p.w - 2 * e, p.d - 2 * e, Math.max(0.01, p.r - e)).map((u) => P(p.x + u[0], p.y + u[1], p.z + p.h));
+    };
+    g.save();
+    g.strokeStyle = css(labelColour({ ...p, quiet: false }, t, front ? 1 : 0));
+    g.lineWidth = MARK_W;
+    g.lineCap = m.dash[0] === 1.5 ? "round" : "butt";
+    g.setLineDash([...m.dash]);
+    this.trace(g, at(MARK_W));
+    g.stroke();
+    if (m.twice && Math.min(w, d) > 22) {
+      g.setLineDash([]);
+      g.lineWidth = 1.2;
+      this.trace(g, at(MARK_W * 2.6));
+      g.stroke();
+    }
+    g.restore();
   }
 
   private label(g: CanvasRenderingContext2D, p: Solid) {
@@ -334,16 +379,18 @@ export class Painter {
     if (e.dash) {
       g.setLineDash([6, 5]);
       run(end);
-      g.strokeStyle = css(t.name === "ink" ? f[1] : f[3]);
+      g.strokeStyle = css(t.hc ? t.ink : t.name === "ink" ? f[1] : f[3]);
       g.lineWidth = 3 * s;
       g.stroke();
       g.setLineDash([]);
     } else {
       const tip = e.arrow ? Math.max(path.t0, end - (6 * s) / (Math.hypot(path.at(1)[0] - path.at(0)[0], path.at(1)[1] - path.at(0)[1]) || 1)) : end;
-      run(tip, 2, 4);
-      g.strokeStyle = css(t.shadow, t.shadowAlpha * 0.35);
-      g.lineWidth = 8 * s;
-      g.stroke();
+      if (t.shadowAlpha > 0) {
+        run(tip, 2, 4);
+        g.strokeStyle = css(t.shadow, t.shadowAlpha * 0.35);
+        g.lineWidth = 8 * s;
+        g.stroke();
+      }
       run(tip);
       g.strokeStyle = css(f[3]);
       g.lineWidth = 6.2 * s;
@@ -352,7 +399,7 @@ export class Painter {
       g.lineWidth = 4.2 * s;
       g.stroke();
       run(tip, 0, -s);
-      g.strokeStyle = css(mix(f[0], WHITE, 0.3), 0.9);
+      g.strokeStyle = css(mix(f[0], WHITE, t.dark && t.name !== "ink" ? 0 : 0.3), 0.9);
       g.lineWidth = 1.3 * s;
       g.stroke();
     }
