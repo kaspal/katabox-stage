@@ -24,6 +24,8 @@ export type StageOptions = {
   /** No floor or background (thumbnails on cards). */
   bare?: boolean;
   onIdle?: () => void;
+  /** What is in view may have changed (`reach`). */
+  onReach?: () => void;
 };
 const SWING_MS = 900;
 const GLIDE_MS = 320;
@@ -126,6 +128,7 @@ export class Stage {
     const to = view === "2d" ? 1 : 0;
     if (to === this.vTo) return;
     this.vTo = to;
+    this.o.onReach?.();
     if (this.o.still) {
       this.v = to;
       this.draw();
@@ -153,12 +156,18 @@ export class Stage {
   }
   /** Zoom by `factor` keeping the scene point under `from` at `to` (a pinch). */
   pinch(factor: number, from: Vec2, to: Vec2) {
-    const cam = this.camera();
-    if (!cam || !this.shot) return;
+    const u = this.aim(factor, from, to);
+    if (u) this.setUser(u);
+  }
+  /** The view a pinch would give, without going there. */
+  aim(factor: number, from: Vec2, to: Vec2): UserView | null {
+    const cam = this.camera(), was = this.user;
+    if (!cam || !this.shot) return null;
     const zoom = clamp((cam.k / cam.base) * factor, Math.min(1, cam.fit / cam.base), 4);
     this.user = { zoom, dx: 0, dy: 0 };
     const next = this.camera()!, r = next.k / cam.k;
-    this.setUser({ zoom, dx: to[0] - next.ox - (from[0] - cam.ox) * r, dy: to[1] - next.oy - (from[1] - cam.oy) * r });
+    this.user = was;
+    return { zoom, dx: to[0] - next.ox - (from[0] - cam.ox) * r, dy: to[1] - next.oy - (from[1] - cam.oy) * r };
   }
   /** The view that shows everything, also a scene whose text then gets small. */
   get overview(): UserView {
@@ -167,9 +176,10 @@ export class Stage {
   }
   /** Is everything in view, and has the reader changed the view? */
   get reach() {
-    const cam = this.camera();
     const u = this.uT < 1 ? this.uTo : this.user;
-    return { whole: !cam || cam.whole, moved: u.zoom !== 1 || u.dx !== 0 || u.dy !== 0 };
+    // Where a glide or a turn of the camera ends, not where it is now.
+    const cam = this.plan && this.shot ? fit(this.shot, boxesOf(this.shot), this.pose?.focus, { ...this.viewport(), pad: this.plan.pads[this.vTo ? "flat" : "iso"] }, this.shot.only2d ? 1 : this.vTo, u) : null;
+    return { whole: !cam || cam.whole, moved: u.zoom !== 1 || u.dx !== 0 || u.dy !== 0, fits: !cam || cam.fit >= cam.base * 0.999 };
   }
   /** Off screen or in the background: no frames at all; the move finishes when it is back. */
   setShown(on: boolean) {
@@ -213,6 +223,7 @@ export class Stage {
   private replan() {
     if (!this.pose || !this.shot || !this.W) return;
     this.plan = planOf(this.pose, this.shot, this.viewport(), this.o.keepOut ?? [], this.user, this.theme.name);
+    this.o.onReach?.();
   }
 
   private kick() {

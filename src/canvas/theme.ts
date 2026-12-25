@@ -134,9 +134,9 @@ export const THEMES: Record<ThemeName, StageTheme> = {
     fam: {
       slab: shades("#1f2024", "#16171a", "#0c0c0d", "#ffffff"),
       sand: shades("#ece5d6", "#c3bba9", "#7f7868", "#ffffff"),
-      blue: shades("#a9cbff", "#7db0ff", "#2f5fb0", "#ffffff"),
+      blue: shades("#a9cbff", "#5d97f0", "#2f5fb0", "#ffffff"),
       violet: shades("#d6c8ff", "#b9a4ff", "#5d42b8", "#ffffff"),
-      orange: shades("#ffc49a", "#f6a06a", "#a8521f", "#ffffff"),
+      orange: shades("#ffc49a", "#f08a4b", "#a8521f", "#ffffff"),
       green: shades("#9dedb8", "#3fc27a", "#1f7f4a", "#ffffff"),
       yellow: shades("#ffe58f", "#f0c43a", "#a2800f", "#ffffff"),
       red: shades("#ffb0a6", "#ff8d7c", "#a8301f", "#ffffff"),
