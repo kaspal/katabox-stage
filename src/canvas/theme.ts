@@ -35,7 +35,8 @@ export type StageTheme = {
 };
 
 /** Lines on a solid that tell the state without its colour, for high contrast: a dash pattern
- * in px, and a second line inside for two of them. Sand (resting) and slab have none. */
+ * in px, and a second line inside for two of them. Sand (resting), slab and slate (walls, black
+ * nodes) have none. */
 export type Mark = { dash: readonly number[]; twice?: boolean };
 export const MARKS: Partial<Record<Family, Mark>> = {
   blue: { dash: [] },
@@ -44,7 +45,6 @@ export const MARKS: Partial<Record<Family, Mark>> = {
   orange: { dash: [8, 4] },
   red: { dash: [3, 3] },
   yellow: { dash: [1.5, 5] },
-  slate: { dash: [12, 4, 2, 4] },
 };
 export const MARK_W = 2.4;
 
@@ -104,7 +104,7 @@ export const THEMES: Record<ThemeName, StageTheme> = {
       green: shades("#1f7a57", "#155a40", "#0d3a29", "#4fd69a"),
       yellow: shades("#866819", "#715812", "#4a390b", "#e6bf4d"),
       red: shades("#a83a45", "#7c2831", "#521a20", "#ff8a95"),
-      slate: shades("#4a5a78", "#36435c", "#232d40", "#a9bde0"),
+      slate: shades("#5f6e8c", "#48556f", "#2e394e", "#b9c9e4"),
     },
   },
   "paper-hc": {

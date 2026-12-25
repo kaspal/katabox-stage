@@ -183,7 +183,7 @@ describe("themes", () => {
       for (const f of FAMILIES) expect(contrast(t.fam[f][3], t.bg)).toBeGreaterThanOrEqual(7);
     }
     const lines = Object.values(MARKS).map((m) => JSON.stringify(m));
-    expect(new Set(lines).size).toBe(FAMILIES.length - 2);
+    expect(new Set(lines).size).toBe(FAMILIES.length - 3);
   });
   it("a new theme in the middle of a move recolours it and lets it go on", () => {
     const m = new Motion();
