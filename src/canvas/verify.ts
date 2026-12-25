@@ -2,7 +2,7 @@
 // The layout tests run it on every step of every topic.
 import { rectOf } from "./arrange";
 import { MIN_PX, type Viewport } from "./camera";
-import { boundsOf, convexMeet, rectPoly, type Rect, type Vec2 } from "./math";
+import { boundsOf, convexMeet, rectPoly, rectsMeet, type Rect, type Vec2 } from "./math";
 import { depthOrder } from "./order";
 import { chars, frontness, ring, silhouette, textQuad } from "./shape";
 import { planOf } from "./stage";
@@ -38,12 +38,13 @@ export function problemsOf(pose: Pose, shot: Shot, view: Viewport, which: "iso" 
   for (const s of solids) if ([s.x, s.y, s.z, s.w, s.d, s.h, s.r].some(bad)) out.push(`${s.id} has no place`);
   if (out.length) return out;
   const shapes = new Map(solids.map((s) => [s.id, silhouette(s, cam)]));
+  const bounds = new Map(solids.map((s) => [s.id, boundsOf(shapes.get(s.id)!)]));
   const texts = solids.filter((s) => s.t).map((s) => ({ s, ...textQuad(s, cam, shot.flat) }));
-  if (cam.whole) for (const s of solids) if (!inRect(boundsOf(shapes.get(s.id)!), view.w, view.h, 1)) out.push(`${s.id} is outside the canvas`);
+  if (cam.whole) for (const s of solids) if (!inRect(bounds.get(s.id)!, view.w, view.h, 1)) out.push(`${s.id} is outside the canvas`);
   if (shot.text) for (const t of texts) if (t.px < MIN_PX - 0.05) out.push(`${t.s.id} "${t.s.t}" is ${t.px.toFixed(1)} px`);
   // Values wider than their solid run into their neighbours.
   for (const t of texts) {
-    const a = boundsOf(t.quad), b = boundsOf(shapes.get(t.s.id)!);
+    const a = boundsOf(t.quad), b = bounds.get(t.s.id)!;
     if (!t.s.left && a.w > b.w + 1) out.push(`"${t.s.t}" is wider than ${t.s.id}`);
   }
   // Seen at an angle a square top is a diamond: a value must lie on it, not only be as wide.
@@ -58,10 +59,10 @@ export function problemsOf(pose: Pose, shot: Shot, view: Viewport, which: "iso" 
   const order = depthOrder(solids.filter((s) => !s.flat), turned, cam.project);
   const rank = new Map(order.map((s, k) => [s.id, k]));
   for (const t of texts) {
-    const at = rank.get(t.s.id) ?? -1, core = shrink(t.quad, 0.72);
+    const at = rank.get(t.s.id) ?? -1, core = shrink(t.quad, 0.72), near = boundsOf(core);
     for (const s of order) {
       if (rank.get(s.id)! <= at || s.ghost) continue;
-      if (convexMeet(core, shapes.get(s.id)!, 1.5)) out.push(`${s.id} covers the value of ${t.s.id}`);
+      if (rectsMeet(near, bounds.get(s.id)!) && convexMeet(core, shapes.get(s.id)!, 1.5)) out.push(`${s.id} covers the value of ${t.s.id}`);
     }
   }
   // Values under the buttons and counters that lie on the scene. A reader can drag a scene
@@ -73,14 +74,14 @@ export function problemsOf(pose: Pose, shot: Shot, view: Viewport, which: "iso" 
     // Labels of things past the edge (zoomed in on the action) are cut with them.
     const [ax, ay] = p.anchor, near = ax >= 0 && ax <= view.w && ay >= 0 && ay <= view.h;
     if (!inRect(r, view.w, view.h, 1) && (cam.whole || (near && p.kind !== "tag" && p.kind !== "edge"))) out.push(`${p.key} "${p.text}" is outside the canvas`);
-    for (const t of texts) if (convexMeet(poly, shrink(t.quad, 0.9), 1.5)) out.push(`${p.key} "${p.text}" covers the value of ${t.s.id}`);
+    for (const t of texts) if (rectsMeet(r, boundsOf(t.quad)) && convexMeet(poly, shrink(t.quad, 0.9), 1.5)) out.push(`${p.key} "${p.text}" covers the value of ${t.s.id}`);
   }
   // The name of a row or table stands clear of the blocks of its neighbours.
   const names = new Map((pose.tags ?? []).filter((g) => g.side === "over" || g.side === "under").map((g) => [`tag:${g.id}`, g]));
   for (const p of shown) {
     if (!names.has(p.key)) continue;
     const r = rectOf(p), poly = rectPoly(r);
-    for (const s of solids) if (!s.flat && !s.ghost && convexMeet(poly, shapes.get(s.id)!, 3)) { out.push(`${p.key} "${p.text}" lies over ${s.id}`); break; }
+    for (const s of solids) if (!s.flat && !s.ghost && rectsMeet(r, bounds.get(s.id)!) && convexMeet(poly, shapes.get(s.id)!, 3)) { out.push(`${p.key} "${p.text}" lies over ${s.id}`); break; }
   }
   for (let a = 0; a < shown.length; a++)
     for (let b = a + 1; b < shown.length; b++) {
