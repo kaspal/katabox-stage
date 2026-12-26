@@ -38,24 +38,30 @@ export function depthOrder<T extends Shape>(items: readonly T[], turned: boolean
   // behind[k]: how many solids must be painted before k; after[k]: which ones wait for k.
   const behind = new Int32Array(n);
   const after: number[][] = list.map(() => []);
-  for (let a = 0; a < n; a++)
-    for (let b = a + 1; b < n; b++) {
-      if (x0[a]! >= x1[b]! || x0[b]! >= x1[a]! || y0[a]! >= y1[b]! || y0[b]! >= y1[a]!) continue;
+  // Only solids that share a stretch of the screen's height can overlap: from the top down.
+  const down = Array.from({ length: n }, (_, k) => k).sort((a, b) => y0[a]! - y0[b]!);
+  for (let i = 0; i < n; i++)
+    for (let j = i + 1; j < n && y0[down[j]!]! < y1[down[i]!]!; j++) {
+      const p = down[i]!, q = down[j]!;
+      if (x0[p]! >= x1[q]! || x0[q]! >= x1[p]! || y0[p]! >= y1[q]!) continue;
+      const a = Math.min(p, q), b = Math.max(p, q);
       const o = infront(list[a]!, list[b]!, turned) || -1;
       if (o > 0) { after[b]!.push(a); behind[a]!++; }
       else { after[a]!.push(b); behind[b]!++; }
     }
   const out: T[] = [];
   const done = new Uint8Array(n);
+  // The first free one in centre order each time: `next` moves on, and goes back to a solid
+  // that has just become free behind it. A cycle (solids passing through each other in a
+  // move) is broken by taking the farthest.
+  let next = 0, first = 0;
   for (let left = n; left > 0; left--) {
-    // The first free one in centre order; a cycle (solids passing through each other in a
-    // move) is broken by taking the farthest.
-    let pick = -1;
-    for (let k = 0; k < n; k++) if (!done[k] && behind[k] === 0) { pick = k; break; }
-    if (pick < 0) for (let k = 0; k < n; k++) if (!done[k]) { pick = k; break; }
+    while (next < n && (done[next] || behind[next]! > 0)) next++;
+    while (done[first]) first++;
+    const pick = next < n ? next : first;
     done[pick] = 1;
     out.push(list[pick]!);
-    for (const q of after[pick]!) behind[q]!--;
+    for (const q of after[pick]!) if (--behind[q]! === 0 && q < next) next = q;
   }
   return out;
 }

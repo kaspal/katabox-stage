@@ -5,7 +5,7 @@ import type { Camera, Viewport } from "./camera";
 import { edgePath } from "./edges";
 import { boundsOf, clamp, convexMeet, lerp, overlapArea, rectPoly, rectsMeet, type Rect, type Vec2 } from "./math";
 import type { Solid } from "./motion";
-import { callTip, silhouette, textQuad } from "./shape";
+import { callTip, inView, silhouette, textQuad } from "./shape";
 import type { Edge, Pose, Shot, Tag } from "./types";
 
 export type Placed = {
@@ -40,7 +40,9 @@ export const EDGE_H = 17;
 const rectAt = (c: Vec2, w: number, h: number): Rect => ({ x: c[0] - w / 2, y: c[1] - h / 2, w, h });
 export const rectOf = (p: Placed): Rect => rectAt([p.anchor[0] + p.off[0], p.anchor[1] + p.off[1]], p.w, p.h);
 
-type Block = { rect: Rect; poly?: Vec2[]; weight: number; /** A solid's body: names keep off it, other labels only prefer to. */ body?: boolean; /** The label it stands for. */ key?: string };
+type Block = { rect: Rect; /** Works out `rect` (until then a generous one) and `poly` the first time something comes near. */ shape?: () => Vec2[]; poly?: Vec2[]; weight: number; /** A solid's body: names keep off it, other labels only prefer to. */ body?: boolean; /** The label it stands for. */ key?: string };
+/** Solids farther than this from the canvas cannot be in the way of a label that shows. */
+const BEYOND = 300;
 /** From here on a place is a bad one: a value, a label or a control is in the way. */
 const BAD = 100;
 
@@ -56,14 +58,15 @@ export function arrange(pose: Pose, solids: ReadonlyMap<string, Solid>, shot: Sh
   if (!pose.pins?.length && !pose.tags?.length && !pose.call && !pose.edges?.some((e) => e.t)) return { labels, along };
   let blocks: Block[] = keepOut.map((rect) => ({ rect, weight: 6 }));
   for (const p of solids.values()) {
+    if (!inView(p, cam, view.w, view.h, BEYOND)) continue;
     if (p.t) {
       const { quad } = textQuad(p, cam, shot.flat);
       blocks.push({ rect: boundsOf(quad), poly: quad, weight: 8 });
     }
     // Covering a solid's body is allowed but not liked.
     if (!p.flat && !p.ghost) {
-      const poly = silhouette(p, cam);
-      blocks.push({ rect: boundsOf(poly), poly, weight: 0.12, body: true });
+      const [x, y] = cam.project(p.x, p.y, p.z + p.h / 2), rx = (p.w + p.d) * 0.5 * cam.k + 1, ry = (p.w + p.d + p.h) * 0.5 * cam.k + 1;
+      blocks.push({ rect: { x: x - rx, y: y - ry, w: 2 * rx, h: 2 * ry }, shape: () => silhouette(p, cam), weight: 0.12, body: true });
     }
   }
   const past = ([x, y]: Vec2) => x < 0 || y < 0 || x > view.w || y > view.h;
@@ -74,6 +77,12 @@ export function arrange(pose: Pose, solids: ReadonlyMap<string, Solid>, shot: Sh
     for (const b of blocks) {
       if (own !== undefined && b.key === own) continue;
       if (!rectsMeet(r, b.rect)) continue;
+      if (b.shape) {
+        b.poly = b.shape();
+        b.rect = boundsOf(b.poly);
+        b.shape = undefined;
+        if (!rectsMeet(r, b.rect)) continue;
+      }
       if (b.poly && !convexMeet(poly, b.poly, 0.5)) continue;
       c += (b.body && name ? 0.5 : b.weight) * (60 + overlapArea(r, b.rect));
       if (c >= most) return c;
@@ -91,15 +100,17 @@ export function arrange(pose: Pose, solids: ReadonlyMap<string, Solid>, shot: Sh
     return offs.map(([x, y]) => [clamp(ax + x, w / 2 + 4, Math.max(w / 2 + 4, view.w - w / 2 - 4)) - ax, clamp(ay + y, h / 2 + 4, view.h - h / 2 - 4) - ay]);
   };
   /** The cheapest of the candidate centres; earlier ones win ties. */
-  const place = (key: string, kind: Placed["kind"], text: string, anchor: Vec2, w: number, h: number, offs: readonly Vec2[], weight = 10, name = false): { placed: Placed; cost: number; pick: number } => {
+  const place = (key: string, kind: Placed["kind"], text: string, anchor: Vec2, w: number, h: number, offs: readonly Vec2[], weight = 10, name = false, weigh = false): { placed: Placed; cost: number; pick: number } => {
     let best = Infinity, pick = 0;
-    offs.forEach((o, k) => {
+    // With one possible place there is nothing to weigh up, unless a weak label may give way.
+    if (offs.length === 1 && !weigh) best = 0;
+    else offs.forEach((o, k) => {
       const c = cost(rectAt([anchor[0] + o[0], anchor[1] + o[1]], w, h), key, past(anchor), name, best - k * 3) + k * 3;
       if (c < best) { best = c; pick = k; }
     });
     const placed: Placed = { key, kind, text, anchor, off: offs[pick]!, w, h };
+    if (labels.has(key)) blocks = blocks.filter((b) => b.key !== key);
     labels.set(key, placed);
-    blocks = blocks.filter((b) => b.key !== key);
     blocks.push({ rect: rectOf(placed), weight, key });
     return { placed, cost: best, pick };
   };
@@ -128,7 +139,7 @@ export function arrange(pose: Pose, solids: ReadonlyMap<string, Solid>, shot: Sh
   };
   const putTag = (g: Tag) => {
     const w = tagWidth(g), h = (g.size ?? TAG_PX) * (1.3 + 1.25 * (g.t.split("\n").length - 1)) + (g.chip ? 3 : 0);
-    const offs = tagOffs(g, w, h), run = () => place(`tag:${g.id}`, "tag", g.t, cam.project(g.x, g.y, g.z ?? 0), w, h, offs, 10, g.side === "over" || g.side === "under"), r = run();
+    const offs = tagOffs(g, w, h), run = () => place(`tag:${g.id}`, "tag", g.t, cam.project(g.x, g.y, g.z ?? 0), w, h, offs, 10, g.side === "over" || g.side === "under", g.weak), r = run();
     if (g.loose && !g.weak) again.push({ key: `tag:${g.id}`, run });
     if (g.weak && r.cost >= 60) {
       r.placed.hidden = true;

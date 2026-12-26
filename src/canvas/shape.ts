@@ -25,6 +25,14 @@ export function ring(w: number, d: number, r: number): RingPoint[] {
   return out;
 }
 
+/** Can any of this solid (with its shadow and glow) be on a canvas of this size? Quick and
+ * generous: large grids are mostly out of view when the camera is close. */
+export function inView(p: Solid, cam: Camera, w: number, h: number, margin = 0): boolean {
+  const [x, y] = cam.project(p.x, p.y, p.z + p.h / 2), base = cam.project(p.x, p.y, p.fl ?? 0)[1];
+  const m = margin + 24 + (Math.abs(p.z) * 0.5 + 0.6) * cam.k, rx = (p.w + p.d) * 0.5 * cam.k + m, ry = (p.w + p.d + p.h) * 0.5 * cam.k + m;
+  return x + rx >= 0 && x - rx <= w && Math.max(y, base) + ry >= 0 && Math.min(y, base) - ry <= h;
+}
+
 /** The solid's outline on screen. */
 export function silhouette(p: Solid, cam: Camera): Vec2[] {
   const pts: Vec2[] = [];

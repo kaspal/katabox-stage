@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { fit, MIN_PX, type Viewport } from "./camera";
 import { Motion, MOVE_MS, solidOf } from "./motion";
 import { depthOrder, infront } from "./order";
+import { inView } from "./shape";
 import { LEVELS, Quality } from "./quality";
 import { problemsOf } from "./verify";
 import { contrast, faceColour, labelColour } from "./draw";
@@ -127,6 +128,22 @@ describe("depth order", () => {
     const tray = cube("tray", 0, 1, 0, { w: 9, h: 0.3 }), bar = cube("bar", 3, 0, 0, { h: 3 });
     expect(infront(tray, bar, true)).toBe(1);
     expect(order([tray, bar])).toEqual(["bar", "tray"]);
+  });
+  it("ten thousand solids are put in order without comparing each with every other", () => {
+    const many = Array.from({ length: 10_000 }, (_, k) => cube(`${k}`, k % 100, Math.floor(k / 100)));
+    const at = new Map(order(many.reverse()).map((id, k) => [id, k]));
+    expect(at.size).toBe(10_000);
+    for (let k = 0; k < 9_899; k++) if (k % 100 < 99) {
+      expect(at.get(`${k}`)! < at.get(`${k + 1}`)!).toBe(true);
+      expect(at.get(`${k}`)! < at.get(`${k + 100}`)!).toBe(true);
+    }
+  });
+  it("what is far outside the canvas is left out, what touches it is not", () => {
+    const theme = THEMES.paper, solid = (x: number, y: number) => solidOf("a", { x, y }, theme);
+    const edge = cam.project(0, 0), out = 40;
+    expect(inView(solid(0, 0), cam, edge[0] + 1, edge[1] + 1)).toBe(true);
+    expect(inView(solid(0, 0), cam, edge[0] - 1, edge[1] - 1)).toBe(true);
+    expect(inView(solid(out, out), cam, view.w, view.h)).toBe(false);
   });
   it("solids that pass through each other still all get drawn", () => {
     expect(order([cube("a", 0, 0), cube("b", 0.3, 0.2), cube("c", 0.1, 0.4)]).sort()).toEqual(["a", "b", "c"]);

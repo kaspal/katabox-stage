@@ -26,6 +26,9 @@ export function solidOf(id: string, p: Piece, theme: StageTheme): Solid {
   return { z: 0, w: 0.86, d: 0.86, h: 0.8, r: 0.13, dim: 0, glow: 0, fs: 0.5, ...p, id, a: 1, c: theme.fam[p.f ?? "sand"], blend: false };
 }
 
+/** Nothing to move, fade or colour between the two. */
+const rests = (a: Solid, b: Solid) => a.a === 1 && a.c === b.c && !a.blend && !a.gone && !b.hop && !b.lane && a.z === b.z && NUM.every((k) => a[k] === b[k]);
+
 type Tween<T> = [from: T, to: T];
 
 export class Motion {
@@ -66,7 +69,8 @@ export class Motion {
     for (const [id, p] of Object.entries(pose.pieces)) {
       const b = solidOf(id, p, theme);
       const a = this.solids.get(id) ?? { ...b, z: b.z + (p.in ?? 1.2), a: 0 };
-      this.trs.push([a, b]);
+      // Most of a large scene stays where it is: that costs nothing in the frames.
+      this.trs.push(rests(a, b) ? [b, b] : [a, b]);
       end = Math.max(end, (p.dl ?? 0) + (p.du ?? ms));
     }
     for (const [id, a] of this.solids)
@@ -110,6 +114,10 @@ export class Motion {
     this.progress = p;
     this.solids = new Map();
     for (const [a, b] of this.trs) {
+      if (a === b) {
+        this.solids.set(b.id, b);
+        continue;
+      }
       const q = done ? 1 : clamp((this.t - (b.dl ?? 0)) / (b.du ?? (this.dur || 1)));
       if (b.gone && q >= 1) continue;
       const e = easeInOut(q);
@@ -160,7 +168,7 @@ export class Motion {
   recolour(theme: StageTheme) {
     const of = (s: Solid): Solid => ({ ...s, c: theme.fam[s.f ?? "sand"], blend: false });
     if (this.running) {
-      this.trs = this.trs.map(([a, b]) => [of(a), of(b)]);
+      this.trs = this.trs.map(([a, b]) => { const to = of(b); return [a === b ? to : of(a), to]; });
       this.step(0);
       return;
     }

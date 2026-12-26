@@ -7,7 +7,7 @@ import { clamp, easeInOut, lerp, type Rect, type Vec2 } from "./math";
 import { Motion, solidOf, type Solid } from "./motion";
 import { depthOrder } from "./order";
 import { LEVELS, Quality } from "./quality";
-import { callTip } from "./shape";
+import { callTip, inView } from "./shape";
 import { THEMES, type ThemeName } from "./theme";
 import type { Pose, Shot } from "./types";
 
@@ -300,7 +300,7 @@ export class Stage {
     else p.floor(shot.box, this.W, this.H, steady);
     this.offs = new Map();
 
-    const all = [...motion.solids.values()];
+    const all = [...motion.solids.values()].filter((s) => inView(s, cam, this.W, this.H));
     const turned = cam.s > 0.02;
     const flats = all.filter((s) => s.flat).sort((a, b) => a.z - b.z || (turned ? a.x + a.y - b.x - b.y : a.y - b.y));
     const solids = depthOrder(all.filter((s) => !s.flat), turned, cam.project);
