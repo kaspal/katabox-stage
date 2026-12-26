@@ -5,6 +5,7 @@ import { MIN_PX, type Viewport } from "./camera";
 import { boundsOf, convexMeet, rectPoly, rectsMeet, type Rect, type Vec2 } from "./math";
 import { depthOrder } from "./order";
 import { chars, frontness, ring, silhouette, textQuad } from "./shape";
+import type { Solid } from "./motion";
 import { planOf } from "./stage";
 import type { Pose, Shot } from "./types";
 
@@ -46,12 +47,12 @@ export function problemsOf(pose: Pose, shot: Shot, view: Viewport, which: "iso" 
   if (out.length) return out;
   const shapes = new Map(solids.map((s) => [s.id, silhouette(s, cam)]));
   const bounds = new Map(solids.map((s) => [s.id, boundsOf(shapes.get(s.id)!)]));
-  const texts = solids.filter((s) => s.t).map((s) => ({ s, ...textQuad(s, cam, shot.flat) }));
+  const texts = solids.filter((s) => s.t).map((s) => { const q = textQuad(s, cam, shot.flat); return { s, ...q, box: boundsOf(q.quad) }; });
   if (cam.whole) for (const s of solids) if (!inRect(bounds.get(s.id)!, view.w, view.h, 1)) out.push(`${s.id} is outside the canvas`);
   if (shot.text) for (const t of texts) if (t.px < MIN_PX - 0.05) out.push(`${t.s.id} "${t.s.t}" is ${t.px.toFixed(1)} px`);
   // Values wider than their solid run into their neighbours.
   for (const t of texts) {
-    const a = boundsOf(t.quad), b = bounds.get(t.s.id)!;
+    const a = t.box, b = bounds.get(t.s.id)!;
     if (!t.s.left && a.w > b.w + 1) out.push(`"${t.s.t}" is wider than ${t.s.id}`);
   }
   // Seen at an angle a square top is a diamond: a value must lie on it, not only be as wide.
@@ -65,11 +66,18 @@ export function problemsOf(pose: Pose, shot: Shot, view: Viewport, which: "iso" 
   const turned = cam.s > 0.02;
   const order = depthOrder(solids.filter((s) => !s.flat), turned, cam.project);
   const rank = new Map(order.map((s, k) => [s.id, k]));
+  // By bands of the screen's height, so that a large scene is not compared pair by pair.
+  const BAND = 48, bands = new Map<number, Solid[]>();
+  for (const s of order) {
+    const b = bounds.get(s.id)!;
+    for (let q = Math.floor(b.y / BAND); q <= Math.floor((b.y + b.h) / BAND); q++) bands.get(q)?.push(s) ?? bands.set(q, [s]);
+  }
   for (const t of texts) {
-    const at = rank.get(t.s.id) ?? -1, core = shrink(t.quad, 0.72), near = boundsOf(core);
-    for (const s of order) {
+    const at = rank.get(t.s.id) ?? -1, core = shrink(t.quad, 0.72), near = boundsOf(core), close = new Set<Solid>();
+    for (let q = Math.floor(near.y / BAND); q <= Math.floor((near.y + near.h) / BAND); q++) for (const s of bands.get(q) ?? []) if (rectsMeet(near, bounds.get(s.id)!)) close.add(s);
+    for (const s of close) {
       if (rank.get(s.id)! <= at || s.ghost) continue;
-      if (rectsMeet(near, bounds.get(s.id)!) && convexMeet(core, shapes.get(s.id)!, 1.5)) out.push(`${s.id} covers the value of ${t.s.id}`);
+      if (convexMeet(core, shapes.get(s.id)!, 1.5)) out.push(`${s.id} covers the value of ${t.s.id}`);
     }
   }
   // Values under the buttons and counters that lie on the scene. A reader can drag a scene
@@ -82,7 +90,7 @@ export function problemsOf(pose: Pose, shot: Shot, view: Viewport, which: "iso" 
     const [ax, ay] = p.anchor, near = ax >= 0 && ax <= view.w && ay >= 0 && ay <= view.h;
     if (!inRect(r, view.w, view.h, 1) && (cam.whole || (near && p.kind !== "tag" && p.kind !== "edge"))) out.push(`${p.key} "${p.text}" is outside the canvas`);
     if (keepOut.some((k) => Math.min(r.x + r.w, k.x + k.w) - Math.max(r.x, k.x) > 3 && Math.min(r.y + r.h, k.y + k.h) - Math.max(r.y, k.y) > 3)) out.push(`the controls cover ${p.key} "${p.text}"${cam.whole ? "" : ZOOMED}`);
-    for (const t of texts) if (rectsMeet(r, boundsOf(t.quad)) && convexMeet(poly, shrink(t.quad, 0.9), 1.5)) out.push(`${p.key} "${p.text}" covers the value of ${t.s.id}`);
+    for (const t of texts) if (rectsMeet(r, t.box) && convexMeet(poly, shrink(t.quad, 0.9), 1.5)) out.push(`${p.key} "${p.text}" covers the value of ${t.s.id}`);
   }
   // The name of a row or table stands clear of the blocks of its neighbours.
   const names = new Map((pose.tags ?? []).filter((g) => g.side === "over" || g.side === "under").map((g) => [`tag:${g.id}`, g]));
