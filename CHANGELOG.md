@@ -3,6 +3,10 @@
 ## [Unreleased]
 
 ### Added
+- **The canvas stage**, a second entry `@katabox/stage/canvas` (`src/canvas/`), copied from
+  `katabox-mobile` `5c1f2fb` (0.9.0): one Canvas 2D, one camera for Iso and 2D, interruptible
+  moves, label placement and a layout check (`problemsOf`). This copy is the source from now on.
+  The SVG core, runtime and React layer are unchanged. `pnpm size` reports it on its own.
 - **Straight floor edges** for node-link scenes: `floorEdge` / `floorEdges` (any angle, optional
   arrowhead short of the target, a label at the middle, a family for the active edge) and
   `Scene.edge`, drawn first in the wires layer (under the bodies). Scenes without edges draw
