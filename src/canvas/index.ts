@@ -7,6 +7,7 @@ export { boxesOf, fit, MIN_PX, padsFor, STILL, type Camera, type UserView, type 
 export { Motion, MOVE_MS, solidOf, swapMs, type Solid } from "./motion";
 export { contrast, DIM, faceColour, labelColour } from "./draw";
 export { MONO } from "./shape";
+export { blendCustom, blendValue, distanceTo, type Custom, type Kind, type KindContext, type Kinds, type LiveCustom } from "./kinds";
 export { css, type Rect, type RGB, type Vec2 } from "./math";
 export { FAMILIES, MARK_W, MARKS, THEME_NAMES, THEMES, type Family, type Mark, type Shades, type StageTheme, type ThemeName, type Tone } from "./theme";
 export type { Placed } from "./arrange";

@@ -1,5 +1,6 @@
 // A pose is one still picture of a scene, described by things with stable ids. The stage
 // moves from whatever is on screen to the next pose; scenes never animate anything.
+import type { Custom } from "./kinds";
 import type { Family, Tone } from "./theme";
 
 /** Everything is in world units: x to the right, y towards the reader, z up. */
@@ -116,6 +117,8 @@ export type Pose = {
   tags?: Tag[];
   edges?: Edge[];
   lines?: Line[];
+  /** Pieces of the app's own kinds (`StageOptions.kinds`). */
+  custom?: Custom[];
   /** The part that matters now: kept in view when the whole does not fit legibly. */
   focus?: Box;
   /** How long the move takes (ms). */

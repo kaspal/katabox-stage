@@ -3,12 +3,13 @@ import { arrange, edgeKey, rectOf, type Arranged, type Placed } from "./arrange"
 import { boxesOf, fit, holdOn, padsFor, STILL, type Camera, type UserView, type Viewport } from "./camera";
 import { Painter } from "./draw";
 import { edgePath } from "./edges";
+import { distanceTo, type KindContext, type Kinds, type LiveCustom } from "./kinds";
 import { clamp, easeInOut, lerp, type Rect, type Vec2 } from "./math";
 import { Motion, solidOf, type Solid } from "./motion";
 import { depthOrder } from "./order";
 import { LEVELS, Quality } from "./quality";
 import { callTip, inView } from "./shape";
-import { THEMES, type ThemeName } from "./theme";
+import { THEMES, type StageTheme, type ThemeName } from "./theme";
 import type { Pose, Shot } from "./types";
 
 export type View = "iso" | "2d";
@@ -23,6 +24,10 @@ export type StageOptions = {
   scale?: number;
   /** No floor or background (thumbnails on cards). */
   bare?: boolean;
+  /** The app's own kinds of pieces, by the name a pose calls them. */
+  kinds?: Kinds;
+  /** Paints what lies behind the scene, instead of the floor. */
+  backdrop?: (g: CanvasRenderingContext2D, cam: Camera, w: number, h: number, theme: StageTheme) => void;
   onIdle?: () => void;
   /** What is in view may have changed (`reach`). */
   onReach?: () => void;
@@ -50,6 +55,7 @@ export class Stage {
   private H = 0;
   private raf = 0;
   private last = 0;
+  private clock = 0;
   private dead = false;
   private shown = true;
   private shot: Shot | null = null;
@@ -69,6 +75,7 @@ export class Stage {
     this.paint = new Painter(this.g);
     this.theme = THEMES[o.theme];
     this.v = this.vTo = o.view === "2d" ? 1 : 0;
+    this.motion.custom.kinds = o.kinds ?? {};
     this.ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => this.resize());
     this.ro?.observe(cv);
     this.resize();
@@ -87,6 +94,12 @@ export class Stage {
 
   get busy() {
     return this.motion.busy || this.vT < 1 || this.uT < 1;
+  }
+  /** Something in the picture moves by itself (`Kind.live`). */
+  private get living() {
+    if (this.o.still || !this.o.kinds) return false;
+    for (const p of this.motion.custom.now.values()) if (this.o.kinds[p.kind]?.live?.(p)) return true;
+    return false;
   }
   get view(): View {
     return this.vTo === 1 ? "2d" : "iso";
@@ -109,10 +122,11 @@ export class Stage {
     this.draw();
   }
 
-  configure(o: Partial<Pick<StageOptions, "pad" | "keepOut" | "still" | "onIdle" | "scale">>) {
+  configure(o: Partial<Pick<StageOptions, "pad" | "keepOut" | "still" | "onIdle" | "scale" | "backdrop">>) {
     const scale = this.o.scale;
     this.o = { ...this.o, ...o };
     if (this.o.scale !== scale) this.resize();
+    if (o.backdrop && !o.pad && !o.keepOut) this.draw();
     if (o.pad || o.keepOut) {
       this.replan();
       this.draw();
@@ -202,6 +216,7 @@ export class Stage {
       this.motion.edges.clear();
       this.motion.lines.clear();
       this.motion.tags.clear();
+      this.motion.custom.clear();
       this.offs.clear();
       this.motion.boxes = this.motion.focus = undefined;
     }
@@ -228,7 +243,7 @@ export class Stage {
 
   private kick() {
     if (this.dead || !this.shown) return;
-    if (!this.busy) {
+    if (!this.busy && !this.living) {
       this.draw();
       return;
     }
@@ -244,11 +259,15 @@ export class Stage {
     const gap = this.last ? now - this.last : 0;
     const real = gap ? Math.min(50, gap) : 16;
     this.last = now;
+    const moving = this.busy;
     this.advance(real);
     this.draw();
     if (gap && this.o.scale === undefined && this.quality.frame(gap)) this.resize();
     if (this.busy) this.raf = requestAnimationFrame(this.tick);
-    else {
+    else if (this.living) {
+      this.raf = requestAnimationFrame(this.tick);
+      if (moving) this.o.onIdle?.();
+    } else {
       this.last = 0;
       this.draw();
       this.o.onIdle?.();
@@ -257,6 +276,7 @@ export class Stage {
 
   /** Move time on by `ms` (the loop does this; pictures call it by hand). */
   advance(ms: number) {
+    this.clock += ms;
     if (this.vT < 1) {
       this.vT = clamp(this.vT + ms / SWING_MS);
       this.v = this.vT >= 1 ? this.vTo : lerp(this.vFrom, this.vTo, easeInOut(this.vT));
@@ -297,6 +317,7 @@ export class Stage {
     p.begin(cam, this.theme, shot);
     g.setTransform(p.q, 0, 0, p.q, 0, 0);
     if (this.o.bare) g.clearRect(0, 0, this.W, this.H);
+    else if (this.o.backdrop) this.o.backdrop(g, cam, this.W, this.H, this.theme);
     else p.floor(shot.box, this.W, this.H, steady);
     this.offs = new Map();
 
@@ -304,9 +325,11 @@ export class Stage {
     const turned = cam.s > 0.02;
     const flats = all.filter((s) => s.flat).sort((a, b) => a.z - b.z || (turned ? a.x + a.y - b.x - b.y : a.y - b.y));
     const solids = depthOrder(all.filter((s) => !s.flat), turned, cam.project);
+    const own = this.customs(turned, cam), among = own.get(0);
     for (const s of flats) p.shadow(s, steady);
     for (const s of flats) p.solid(s, steady);
     for (const l of motion.lines.values()) if (l.under) p.line(l);
+    for (const [layer, list] of own) if (layer < 0) this.drawCustom(list, cam);
 
     const paths = new Map<string, ReturnType<typeof edgePath>>();
     for (const e of motion.edges.values()) {
@@ -327,7 +350,15 @@ export class Stage {
       if (!pin.above) p.stem(A, at, pin.c, pin.a);
       pins.push([at, placed, pin]);
     }
-    for (const s of solids) p.solid(s, steady);
+    if (!among) for (const s of solids) p.solid(s, steady);
+    else {
+      const c = this.context(cam);
+      for (const q of among) this.o.kinds?.[q.kind]?.shadow?.(c, q);
+      // One order for both: a custom piece stands between solids where it belongs.
+      const mixed = depthOrder<Mixed>([...solids.map(mixSolid), ...among.map(mixCustom)], turned, cam.project);
+      for (const m of mixed) if (m.solid) p.solid(m.solid, steady); else this.drawOne(c, m.custom!);
+    }
+    for (const [layer, list] of own) if (layer > 0) this.drawCustom(list, cam);
     for (const l of motion.lines.values()) if (!l.under) p.line(l);
 
     for (const tag of motion.tags.values()) {
@@ -362,6 +393,46 @@ export class Stage {
     if (this.costs.length > 600) this.costs.shift();
   }
 
+  private context(cam: Camera): KindContext {
+    return { g: this.g, cam, theme: this.theme, v: this.shot?.only2d ? 1 : this.v, q: this.paint.q, w: this.W, h: this.H, clock: this.clock, still: !!this.o.still };
+  }
+  /** Custom pieces by layer, lowest first, each layer back to front. */
+  private customs(turned: boolean, cam: Camera): Map<number, LiveCustom[]> {
+    const by = new Map<number, LiveCustom[]>();
+    if (!this.o.kinds) return by;
+    for (const p of this.motion.custom.now.values()) by.get(p.layer ?? 0)?.push(p) ?? by.set(p.layer ?? 0, [p]);
+    return new Map([...by].sort((a, b) => a[0] - b[0]).map(([l, list]) => [l, depthOrder(list.map(mixCustom), turned, cam.project).map((m) => m.custom!)]));
+  }
+  private drawCustom(list: readonly LiveCustom[], cam: Camera) {
+    const c = this.context(cam);
+    for (const p of list) this.o.kinds?.[p.kind]?.shadow?.(c, p);
+    for (const p of list) this.drawOne(c, p);
+  }
+  private drawOne(c: KindContext, p: LiveCustom) {
+    const kind = this.o.kinds?.[p.kind];
+    if (!kind || p.a < 0.01) return;
+    c.g.save();
+    c.g.globalAlpha = p.a;
+    kind.draw(c, p);
+    c.g.restore();
+  }
+  /** The custom piece with `on` at a point of the canvas (CSS px), the nearest one within `slack`. */
+  hit(x: number, y: number, slack = 6): string | null {
+    const cam = this.camera();
+    if (!cam || !this.o.kinds) return null;
+    const c = this.context(cam);
+    let best: string | null = null, least = slack + 1e-6;
+    for (const list of this.customs(cam.s > 0.02, cam).values())
+      for (const p of list) {
+        const kind = this.o.kinds[p.kind];
+        if (!p.on || p.gone || !kind) continue;
+        const far = kind.hit ? kind.hit(p, c, [x, y]) : distanceTo(kind.bounds(p, c), [x, y]);
+        // The front one of two that both lie under the point.
+        if (far !== null && far <= least) { least = far; best = p.id; }
+      }
+    return best;
+  }
+
   /** A label that is leaving keeps its last place while it fades. */
   private ghostLabel(key: string, text: string): Placed | null {
     const off = this.from.get(key);
@@ -376,6 +447,10 @@ export class Stage {
     return plan ? [...plan.labels.values()] : [];
   }
 }
+
+type Mixed = { x: number; y: number; z: number; w: number; d: number; h: number; solid?: Solid; custom?: LiveCustom };
+const mixSolid = (s: Solid): Mixed => ({ x: s.x, y: s.y, z: s.z, w: s.w, d: s.d, h: s.h, solid: s });
+const mixCustom = (p: LiveCustom): Mixed => ({ x: p.x, y: p.y, z: p.z, w: p.w ?? 0.1, d: p.d ?? 0.1, h: p.h ?? 0.1, custom: p });
 
 /** The finished picture of a pose: solids, cameras and labels for both views. Pure. */
 export function planOf(pose: Pose, shot: Shot, view: Viewport, keepOut: readonly Rect[], user: UserView = STILL, theme: ThemeName = "paper"): Plan & { solids: Map<string, Solid>; cams: { iso: Camera; flat: Camera } } {

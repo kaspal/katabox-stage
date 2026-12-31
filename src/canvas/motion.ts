@@ -1,5 +1,6 @@
 // Moving from what is on screen to the next pose. No canvas here, so tests can step it.
 import { clamp, easeBack, easeInOut, easeOut, lerp, mix } from "./math";
+import { CustomMotion } from "./kinds";
 import type { StageTheme, Shades } from "./theme";
 import type { Box, Edge, Line, Piece, Pin, Pose, Tag } from "./types";
 
@@ -37,6 +38,7 @@ export class Motion {
   tags = new Map<string, LiveTag>();
   edges = new Map<string, LiveEdge>();
   lines = new Map<string, LiveLine>();
+  readonly custom = new CustomMotion();
   focus: Box | undefined;
   /** What the camera fits: the boxes of the shot, on their way from the last one's. */
   boxes: readonly Box[] | undefined;
@@ -64,6 +66,7 @@ export class Motion {
   /** Head for `pose` from wherever things are now. `ms` 0 shows it at once. */
   to(pose: Pose, boxes: readonly Box[], theme: StageTheme, ms = pose.mv ?? MOVE_MS) {
     const first = this.solids.size === 0;
+    const last = this.custom.to(pose.custom ?? [], ms);
     this.trs = [];
     let end = ms;
     for (const [id, p] of Object.entries(pose.pieces)) {
@@ -99,7 +102,7 @@ export class Motion {
     this.trb = [this.boxes, boxes];
     this.t = 0;
     this.dur = ms;
-    this.end = ms === 0 ? 0 : end;
+    this.end = ms === 0 ? 0 : Math.max(end, last);
     this.running = true;
     this.step(0);
   }
@@ -112,6 +115,7 @@ export class Motion {
     const p = done ? 1 : easeInOut(clamp(this.t / (this.dur || 1)));
 
     this.progress = p;
+    this.custom.step(this.t, this.dur, done);
     this.solids = new Map();
     for (const [a, b] of this.trs) {
       if (a === b) {

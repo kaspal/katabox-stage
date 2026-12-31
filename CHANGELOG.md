@@ -3,6 +3,10 @@
 ## [Unreleased]
 
 ### Added
+- **An app's own kinds of pieces** on the canvas stage (`StageOptions.kinds`, `Pose.custom`): a kind
+  draws itself, gives its outline, its shadow, what lies between two states and whether it keeps
+  moving; the stage moves, orders and finds the pieces (`Stage.hit`). `backdrop` replaces the floor.
+  Scenes without custom pieces make exactly the same canvas calls as before (`kinds.test.ts`).
 - **The canvas stage**, a second entry `@katabox/stage/canvas` (`src/canvas/`), copied from
   `katabox-mobile` `5c1f2fb` (0.9.0): one Canvas 2D, one camera for Iso and 2D, interruptible
   moves, label placement and a layout check (`problemsOf`). This copy is the source from now on.
